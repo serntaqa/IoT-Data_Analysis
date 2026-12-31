@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT TSV 轉 Excel 排序工具</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --navy: #0f2744;
+      --navy-light: #1a3b63;
+      --slate-bg: #f1f5f9;
+      --border: #e2e8f0;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      background-color: var(--slate-bg);
+      color: #0f172a;
+    }
+    .dropzone-active {
+      border-color: #2563eb !important;
+      background-color: #eff6ff !important;
+      transform: scale(1.005);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom scrollbar for table */
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 4px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeInUp 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-[#0f2744] text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-lg bg-blue-500/20 border border-blue-400/30 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6 text-blue-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">IoT TSV 轉 Excel 自動排序工具</h1>
+          <p class="text-xs text-slate-300">純瀏覽器端處理，資料不上傳任何伺服器 · 支援 UTF-8 / Big5 / UTF-16 · 多檔合併去重</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 text-xs font-medium bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-1 rounded-full">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          離線安全轉換
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- Step 1: Upload Zone -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-[#0f2744] text-white text-xs font-bold flex items-center justify-center">1</span>
+            <h2 class="font-semibold text-slate-800">上傳 IoT 匯出檔案（.tsv / .txt）</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs text-slate-500" for="encodingSelect">檔案編碼：</label>
+            <select id="encodingSelect" class="text-xs border border-slate-300 rounded-md px-2 py-1 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="auto" selected>自動偵測 (UTF-8 / Big5)</option>
+              <option value="utf-8">UTF-8</option>
+              <option value="big5">Big5 (繁體中文)</option>
+              <option value="utf-16le">UTF-16 LE</option>
+            </select>
+            <button id="loadSampleBtn" type="button" class="text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md px-2.5 py-1 transition">
+              載入範例資料（測試用）
+            </button>
+          </div>
+        </div>
+
+        <div id="dropzone" class="relative border-2 border-dashed border-slate-300 rounded-xl p-8 text-center transition-all cursor-pointer hover:border-blue-400 hover:bg-slate-50">
+          <input id="fileInput" type="file" accept=".tsv,.txt,.tab,text/tab-separated-values,text/plain" multiple class="hidden" />
+          <div class="flex flex-col items-center gap-2 pointer-events-none">
+            <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+            </div>
+            <p class="text-sm font-medium text-slate-700">
+              將 <span class="text-blue-600 font-semibold">.tsv</span> 或 <span class="text-blue-600 font-semibold">.txt</span> 檔案拖曳至此，或點擊選取檔案
+            </p>
+            <p class="text-xs text-slate-400">可一次選取多個檔案自動合併，並保留原始 9 欄結構</p>
+          </div>
+        </div>
+
+        <!-- Uploaded file chips -->
+        <div id="fileListArea" class="hidden mt-4 flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-500 font-medium">已載入檔案：</span>
+          <div id="fileChips" class="flex flex-wrap gap-2"></div>
+          <button id="clearAllBtn" type="button" class="ml-auto text-xs text-rose-600 hover:text-rose-700 hover:underline font-medium">
+            清除全部
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Sort & Export Settings -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 sm:p-6">
+      <div class="flex items-center gap-2 mb-4">
+        <span class="w-6 h-6 rounded-full bg-[#0f2744] text-white text-xs font-bold flex items-center justify-center">2</span>
+        <h2 class="font-semibold text-slate-800">排序方式與 Excel 輸出設定</h2>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Sort order -->
+        <div class="lg:col-span-5 space-y-2">
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">排序順序</label>
+          <div class="grid grid-cols-1 gap-2">
+            <label class="flex items-start gap-2.5 p-3 rounded-lg border border-blue-200 bg-blue-50/60 cursor-pointer has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 transition">
+              <input type="radio" name="sortMode" value="contract_then_time" checked class="mt-0.5 text-blue-600 focus:ring-blue-500" />
+              <div class="text-xs">
+                <div class="font-semibold text-slate-800">先排「設備發送時間」→ 再排「合約編號」<span class="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-blue-600 text-white font-medium">預設</span></div>
+                <div class="text-slate-500 mt-0.5">與 Excel 分兩次排序相同：結果依「合約編號」分組，同合約內時間由舊到新（符合 V2 報表檢核）</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 transition">
+              <input type="radio" name="sortMode" value="time_then_contract" class="mt-0.5 text-blue-600 focus:ring-blue-500" />
+              <div class="text-xs">
+                <div class="font-semibold text-slate-800">純時間先後排序（同秒再排合約編號）</div>
+                <div class="text-slate-500 mt-0.5">所有合約混在一起，僅依「設備發送時間」由舊到新排列</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Data processing options -->
+        <div class="lg:col-span-4 space-y-2">
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">資料處理選項</label>
+          <div class="space-y-2.5 bg-slate-50 rounded-lg border border-slate-200 p-3 text-xs text-slate-700">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="optDedup" type="checkbox" checked class="rounded text-blue-600 focus:ring-blue-500" />
+              <span>自動移除完全重複的資料列（適合多檔合併）</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="optNumDevice" type="checkbox" checked class="rounded text-blue-600 focus:ring-blue-500" />
+              <span>將「設備編號」轉為數值格式</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="optDateFormat" type="checkbox" checked class="rounded text-blue-600 focus:ring-blue-500" />
+              <span>將時間欄位轉為 Excel 標準日期時間格式</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Output naming & Download -->
+        <div class="lg:col-span-3 flex flex-col justify-between gap-3">
+          <div class="space-y-2.5">
+            <div>
+              <label for="outFileName" class="block text-xs font-semibold text-slate-600 mb-1">輸出檔名（不含副檔名）</label>
+              <input id="outFileName" type="text" value="設備狀態記錄_已排序" class="w-full text-xs border border-slate-300 rounded-md px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+              <label for="sheetName" class="block text-xs font-semibold text-slate-600 mb-1">工作表名稱</label>
+              <input id="sheetName" type="text" value="原始資料" class="w-full text-xs border border-slate-300 rounded-md px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+
+          <button id="downloadBtn" type="button" disabled
+            class="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm py-2.5 px-4 rounded-lg shadow-sm transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            下載已排序 Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Summary Cards (hidden until data loaded) -->
+    <section id="kpiSection" class="hidden grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 animate-fade-in">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <p class="text-xs font-medium text-slate-500">總資料筆數（排序後）</p>
+        <p id="kpiTotal" class="text-2xl font-bold text-slate-800 mt-1 tabular-nums">0</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <p class="text-xs font-medium text-slate-500">唯一合約編號數</p>
+        <p id="kpiContracts" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">0</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <p class="text-xs font-medium text-slate-500">設備發送時間區間</p>
+        <p id="kpiDateRange" class="text-xs sm:text-sm font-semibold text-slate-800 mt-2 tabular-nums leading-snug">-</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <p class="text-xs font-medium text-slate-500">已移除重複筆數</p>
+        <p id="kpiDupes" class="text-2xl font-bold text-amber-600 mt-1 tabular-nums">0</p>
+      </div>
+    </section>
+
+    <!-- Warning banner if missing expected columns -->
+    <div id="warnBanner" class="hidden bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-xs flex items-start gap-2.5">
+      <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+      </svg>
+      <div id="warnText"></div>
+    </div>
+
+    <!-- Step 3: Preview Table -->
+    <section id="previewSection" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden animate-fade-in">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-slate-50/70">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full bg-[#0f2744] text-white text-xs font-bold flex items-center justify-center">3</span>
+          <h2 class="font-semibold text-slate-800 text-sm">排序結果預覽</h2>
+          <span id="previewBadge" class="text-xs text-slate-500 ml-1"></span>
+        </div>
+        <div class="relative w-full sm:w-64">
+          <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+          </svg>
+          <input id="searchInput" type="text" placeholder="搜尋合約編號、名稱、狀態..." class="w-full text-xs pl-8 pr-3 py-1.5 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+      </div>
+
+      <div class="table-scroll overflow-x-auto max-h-[460px]">
+        <table class="min-w-full divide-y divide-slate-200 text-xs">
+          <thead id="previewHead" class="bg-slate-100 sticky top-0 z-10 text-slate-700 font-semibold"></thead>
+          <tbody id="previewBody" class="divide-y divide-slate-100 bg-white text-slate-700"></tbody>
+        </table>
+      </div>
+      <div id="previewFooter" class="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
+        <span id="footerNote"></span>
+        <span>下載的 Excel 將包含全部已排序資料</span>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="py-4 text-center text-xs text-slate-400 border-t border-slate-200 bg-white mt-auto">
+    本工具完全於您的瀏覽器本機執行，不會上傳任何檔案內容至網路 · 支援儲存於桌面離線重複使用（需初次載入函式庫）
+  </footer>
+
+  <script>
+    (() => {
+      // State
+      const state = {
+        files: [],        // [{ name, rows, headers, encoding }]
+        headers: [],
+        sortedRows: [],   // array of arrays
+        removedDupes: 0,
+        timeColIdx: -1,
+        contractColIdx: -1,
+        deviceNumColIdx: -1,
+        recvTimeColIdx: -1,
+        searchQuery: ''
+      };
+
+      // DOM refs
+      const dropzone = document.getElementById('dropzone');
+      const fileInput = document.getElementById('fileInput');
+      const encodingSelect = document.getElementById('encodingSelect');
+      const loadSampleBtn = document.getElementById('loadSampleBtn');
+      const fileListArea = document.getElementById('fileListArea');
+      const fileChips = document.getElementById('fileChips');
+      const clearAllBtn = document.getElementById('clearAllBtn');
+      const optDedup = document.getElementById('optDedup');
+      const optNumDevice = document.getElementById('optNumDevice');
+      const optDateFormat = document.getElementById('optDateFormat');
+      const outFileName = document.getElementById('outFileName');
+      const sheetName = document.getElementById('sheetName');
+      const downloadBtn = document.getElementById('downloadBtn');
+      const kpiSection = document.getElementById('kpiSection');
+      const kpiTotal = document.getElementById('kpiTotal');
+      const kpiContracts = document.getElementById('kpiContracts');
+      const kpiDateRange = document.getElementById('kpiDateRange');
+      const kpiDupes = document.getElementById('kpiDupes');
+      const warnBanner = document.getElementById('warnBanner');
+      const warnText = document.getElementById('warnText');
+      const previewSection = document.getElementById('previewSection');
+      const previewHead = document.getElementById('previewHead');
+      const previewBody = document.getElementById('previewBody');
+      const previewBadge = document.getElementById('previewBadge');
+      const footerNote = document.getElementById('footerNote');
+      const searchInput = document.getElementById('searchInput');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Load saved preferences safely
+      try {
+        const savedSort = localStorage.getItem('iot_tsv_sort_mode_v2');
+        if (savedSort === 'time_then_contract' || savedSort === 'contract_then_time') {
+          const r = document.querySelector(`input[name="sortMode"][value="${savedSort}"]`);
+          if (r) r.checked = true;
+        }
+        const savedSheet = localStorage.getItem('iot_tsv_sheet_name');
+        if (savedSheet) sheetName.value = savedSheet;
+      } catch (e) { /* ignore storage errors */ }
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          success: 'bg-emerald-700 text-white border-emerald-600',
+          error: 'bg-rose-700 text-white border-rose-600',
+          warn: 'bg-amber-600 text-white border-amber-500',
+          info: 'bg-[#0f2744] text-white border-slate-700'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg border ${colors[type] || colors.info} animate-fade-in`;
+        el.textContent = message;
+        toastContainer.appendChild(el);
+        setTimeout(() => {
+          el.style.transition = 'opacity 0.25s ease';
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 260);
+        }, 3200);
+      }
+
+      // Parse TSV text cleanly (handles \r\n, \n, \r, optional surrounding quotes)
+      function parseTSV(text) {
+        const cleaned = text.replace(/^\uFEFF/, '');
+        const rawLines = cleaned.split(/\r\n|\n|\r/);
+        const rows = [];
+        for (let i = 0; i < rawLines.length; i++) {
+          const line = rawLines[i];
+          if (line.trim() === '') continue;
+          const cols = line.split('\t').map(cell => {
+            const c = cell.trim();
+            if (c.length >= 2 && c.startsWith('"') && c.endsWith('"')) {
+              return c.slice(1, -1).replace(/""/g, '"');
+            }
+            return c;
+          });
+          rows.push(cols);
+        }
+        if (rows.length === 0) return { headers: [], data: [] };
+        return { headers: rows[0], data: rows.slice(1) };
+      }
+
+      // Decode ArrayBuffer with auto-detection
+      function decodeBuffer(buffer, selectedEncoding) {
+        const bytes = new Uint8Array(buffer);
+        if (selectedEncoding !== 'auto') {
+          const dec = new TextDecoder(selectedEncoding, { fatal: false });
+          return { text: dec.decode(bytes), usedEncoding: selectedEncoding.toUpperCase() };
+        }
+        // BOM check
+        if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+          return { text: new TextDecoder('utf-8').decode(bytes), usedEncoding: 'UTF-8 BOM' };
+        }
+        if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+          return { text: new TextDecoder('utf-16le').decode(bytes), usedEncoding: 'UTF-16 LE' };
+        }
+        // Try strict UTF-8
+        try {
+          const strictText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          return { text: strictText, usedEncoding: 'UTF-8' };
+        } catch (e) {
+          // Fallback to Big5 for Traditional Chinese Windows exports
+          try {
+            const big5Text = new TextDecoder('big5', { fatal: false }).decode(bytes);
+            return { text: big5Text, usedEncoding: 'Big5' };
+          } catch (e2) {
+            return { text: new TextDecoder('utf-8', { fatal: false }).decode(bytes), usedEncoding: 'UTF-8' };
+          }
+        }
+      }
+
+      // Parse date string like "2026-12-13 01:27:49" or "2026/12/13 01:27:49"
+      function parseDateToObj(str) {
+        if (!str) return null;
+        const s = String(str).trim();
+        const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+        if (!m) {
+          const fallback = Date.parse(s);
+          return Number.isNaN(fallback) ? null : new Date(fallback);
+        }
+        const y = Number(m[1]);
+        const mo = Number(m[2]) - 1;
+        const d = Number(m[3]);
+        const hh = Number(m[4] || 0);
+        const mm = Number(m[5] || 0);
+        const ss = Number(m[6] || 0);
+        return new Date(y, mo, d, hh, mm, ss);
+      }
+
+      function formatDateDisplay(d) {
+        if (!d) return '';
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+
+      // Convert Date object to Excel serial date (local time, 1900 date system)
+      function dateToExcelSerial(d) {
+        const utc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+        return (utc - Date.UTC(1899, 11, 30)) / 86400000;
+      }
+
+      // Process all loaded files: merge, detect columns, dedup, sort
+      function processData() {
+        if (state.files.length === 0) {
+          state.headers = [];
+          state.sortedRows = [];
+          state.removedDupes = 0;
+          kpiSection.classList.add('hidden');
+          previewSection.classList.add('hidden');
+          fileListArea.classList.add('hidden');
+          warnBanner.classList.add('hidden');
+          downloadBtn.disabled = true;
+          return;
+        }
+
+        // Update file chips
+        fileListArea.classList.remove('hidden');
+        fileChips.innerHTML = '';
+        state.files.forEach((f, idx) => {
+          const chip = document.createElement('span');
+          chip.className = 'inline-flex items-center gap-1.5 text-xs bg-slate-100 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full';
+          chip.innerHTML = `<span class="font-medium max-w-[200px] truncate"></span><span class="text-slate-400">(${f.rows.length.toLocaleString()}筆 · ${f.encoding})</span><button type="button" data-idx="${idx}" class="text-slate-400 hover:text-rose-600 font-bold ml-0.5 leading-none" title="移除此檔案">&times;</button>`;
+          chip.querySelector('span').textContent = f.name;
+          chip.querySelector('button').addEventListener('click', () => {
+            state.files.splice(idx, 1);
+            processData();
+          });
+          fileChips.appendChild(chip);
+        });
+
+        // Headers from first file
+        const headers = state.files[0].headers;
+        state.headers = headers;
+
+        // Detect key column indices
+        state.timeColIdx = headers.findIndex(h => h.includes('設備發送時間'));
+        state.contractColIdx = headers.findIndex(h => h.includes('合約編號'));
+        state.deviceNumColIdx = headers.findIndex(h => h.includes('設備編號'));
+        state.recvTimeColIdx = headers.findIndex(h => h.includes('系統接收時間'));
+
+        // Warnings
+        const warnings = [];
+        if (state.timeColIdx === -1) warnings.push('未偵測到「設備發送時間」欄位，無法依時間排序。');
+        if (state.contractColIdx === -1) warnings.push('未偵測到「合約編號」欄位，無法依合約編號排序。');
+        const mismatched = state.files.slice(1).filter(f => f.headers.join('\t') !== headers.join('\t'));
+        if (mismatched.length > 0) warnings.push(`有 ${mismatched.length} 個檔案的標題列與第一個檔案不完全相同，合併時請留意欄位對齊。`);
+
+        if (warnings.length > 0) {
+          warnText.textContent = warnings.join(' ');
+          warnBanner.classList.remove('hidden');
+        } else {
+          warnBanner.classList.add('hidden');
+        }
+
+        // Merge rows
+        let combined = [];
+        const targetLen = headers.length;
+        state.files.forEach(f => {
+          f.rows.forEach(r => {
+            if (r.length < targetLen) {
+              combined.push([...r, ...Array(targetLen - r.length).fill('')]);
+            } else {
+              combined.push(r.slice(0, targetLen));
+            }
+          });
+        });
+
+        // Optional deduplication
+        let dupCount = 0;
+        if (optDedup.checked) {
+          const seen = new Set();
+          const unique = [];
+          for (let i = 0; i < combined.length; i++) {
+            const key = combined[i].join('\u0001');
+            if (seen.has(key)) {
+              dupCount++;
+            } else {
+              seen.add(key);
+              unique.push(combined[i]);
+            }
+          }
+          combined = unique;
+        }
+        state.removedDupes = dupCount;
+
+        // Sort
+        const sortModeEl = document.querySelector('input[name="sortMode"]:checked');
+        const sortMode = sortModeEl ? sortModeEl.value : 'contract_then_time';
+        const tIdx = state.timeColIdx;
+        const cIdx = state.contractColIdx;
+
+        // Precompute sort keys for speed
+        const decorated = combined.map((row, origIdx) => {
+          const dObj = tIdx >= 0 ? parseDateToObj(row[tIdx]) : null;
+          const tVal = dObj ? dObj.getTime() : Number.MAX_SAFE_INTEGER;
+          const cVal = cIdx >= 0 ? String(row[cIdx] || '') : '';
+          return { row, tVal, dObj, cVal, origIdx };
+        });
+
+        const cmpContract = (a, b) => {
+          const sa = String(a.cVal || '').toUpperCase();
+          const sb = String(b.cVal || '').toUpperCase();
+          if (sa < sb) return -1;
+          if (sa > sb) return 1;
+          return 0;
+        };
+
+        if (sortMode === 'contract_then_time') {
+          // 完全比照 Excel 分兩次穩定排序：
+          // 步驟 1：先依「設備發送時間」由舊到新排序
+          decorated.sort((a, b) => {
+            if (a.tVal !== b.tVal) return a.tVal - b.tVal;
+            return a.origIdx - b.origIdx;
+          });
+          // 步驟 2：再依「合約編號」由小到大排序（穩定排序保留同合約內時間順序）
+          decorated.forEach((item, idx) => { item._step1Idx = idx; });
+          decorated.sort((a, b) => {
+            const cCmp = cmpContract(a, b);
+            if (cCmp !== 0) return cCmp;
+            return a._step1Idx - b._step1Idx;
+          });
+        } else {
+          // 純時間先後排序（同秒再排合約編號）
+          decorated.sort((a, b) => {
+            if (a.tVal !== b.tVal) return a.tVal - b.tVal;
+            const cCmp = cmpContract(a, b);
+            if (cCmp !== 0) return cCmp;
+            return a.origIdx - b.origIdx;
+          });
+        }
+
+        state.sortedRows = decorated.map(d => d.row);
+
+        // Compute KPIs
+        const contracts = new Set();
+        let minDate = null;
+        let maxDate = null;
+        decorated.forEach(item => {
+          if (item.cVal) contracts.add(item.cVal);
+          if (item.dObj) {
+            if (!minDate || item.dObj < minDate) minDate = item.dObj;
+            if (!maxDate || item.dObj > maxDate) maxDate = item.dObj;
+          }
+        });
+
+        kpiTotal.textContent = state.sortedRows.length.toLocaleString();
+        kpiContracts.textContent = contracts.size.toLocaleString();
+        kpiDupes.textContent = dupCount.toLocaleString();
+        if (minDate && maxDate) {
+          kpiDateRange.textContent = `${formatDateDisplay(minDate).slice(0, 16)} ～ ${formatDateDisplay(maxDate).slice(0, 16)}`;
+        } else {
+          kpiDateRange.textContent = '無日期資料';
+        }
+
+        // Suggest output filename based on single file
+        if (state.files.length === 1 && outFileName.dataset.userEdited !== 'true') {
+          const base = state.files[0].name.replace(/\.(tsv|txt|tab)$/i, '');
+          outFileName.value = `${base}_已排序`;
+        } else if (state.files.length > 1 && outFileName.dataset.userEdited !== 'true') {
+          outFileName.value = `設備狀態記錄_合併已排序_${state.files.length}檔`;
+        }
+
+        kpiSection.classList.remove('hidden');
+        previewSection.classList.remove('hidden');
+        downloadBtn.disabled = state.sortedRows.length === 0;
+
+        renderPreview();
+      }
+
+      function renderPreview() {
+        const headers = state.headers;
+        const q = state.searchQuery.trim().toLowerCase();
+
+        // Filter
+        const filtered = q
+          ? state.sortedRows.filter(row => row.some(cell => String(cell).toLowerCase().includes(q)))
+          : state.sortedRows;
+
+        // Build header
+        previewHead.innerHTML = '';
+        const htr = document.createElement('tr');
+        const numTh = document.createElement('th');
+        numTh.className = 'px-3 py-2.5 text-right whitespace-nowrap text-slate-400 w-10';
+        numTh.textContent = '#';
+        htr.appendChild(numTh);
+
+        headers.forEach((h, i) => {
+          const th = document.createElement('th');
+          th.className = 'px-3 py-2.5 text-left whitespace-nowrap';
+          const isSortPrimary = (document.querySelector('input[name="sortMode"]:checked')?.value === 'contract_then_time')
+            ? i === state.contractColIdx
+            : i === state.timeColIdx;
+          const isSortSecondary = (document.querySelector('input[name="sortMode"]:checked')?.value === 'contract_then_time')
+            ? i === state.timeColIdx
+            : i === state.contractColIdx;
+
+          let badge = '';
+          if (isSortPrimary) badge = ' <span class="text-[10px] text-blue-600 font-bold">①↑</span>';
+          else if (isSortSecondary) badge = ' <span class="text-[10px] text-slate-500 font-bold">②↑</span>';
+          th.innerHTML = `${escapeHtml(h)}${badge}`;
+          htr.appendChild(th);
+        });
+        previewHead.appendChild(htr);
+
+        // Render first 100 rows
+        const MAX_PREVIEW = 100;
+        const slice = filtered.slice(0, MAX_PREVIEW);
+        const frag = document.createDocumentFragment();
+        slice.forEach((row, idx) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-blue-50/40 transition-colors';
+          const numTd = document.createElement('td');
+          numTd.className = 'px-3 py-2 text-right text-slate-400 tabular-nums';
+          numTd.textContent = idx + 1;
+          tr.appendChild(numTd);
+
+          row.forEach((cell, cIdx) => {
+            const td = document.createElement('td');
+            td.className = 'px-3 py-2 whitespace-nowrap tabular-nums';
+            if (headers[cIdx] && headers[cIdx].includes('狀態描述')) {
+              const val = String(cell);
+              if (val.includes('正常運轉')) {
+                td.innerHTML = `<span class="inline-block px-1.5 py-0.5 rounded text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">${escapeHtml(val)}</span>`;
+              } else if (val.includes('保養')) {
+                td.innerHTML = `<span class="inline-block px-1.5 py-0.5 rounded text-[11px] bg-amber-50 text-amber-700 border border-amber-200">${escapeHtml(val)}</span>`;
+              } else if (val) {
+                td.innerHTML = `<span class="inline-block px-1.5 py-0.5 rounded text-[11px] bg-rose-50 text-rose-700 border border-rose-200">${escapeHtml(val)}</span>`;
+              }
+            } else {
+              td.textContent = cell;
+            }
+            tr.appendChild(td);
+          });
+          frag.appendChild(tr);
+        });
+        previewBody.innerHTML = '';
+        previewBody.appendChild(frag);
+
+        previewBadge.textContent = q
+          ? `符合搜尋 ${filtered.length.toLocaleString()} / ${state.sortedRows.length.toLocaleString()} 筆`
+          : `共 ${state.sortedRows.length.toLocaleString()} 筆`;
+
+        footerNote.textContent = filtered.length > MAX_PREVIEW
+          ? `僅顯示前 ${MAX_PREVIEW} 筆預覽（共 ${filtered.length.toLocaleString()} 筆）`
+          : `顯示全部 ${filtered.length.toLocaleString()} 筆資料`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      async function handleFiles(fileList) {
+        const selectedEncoding = encodingSelect.value;
+        let added = 0;
+        for (const file of fileList) {
+          try {
+            const buf = await file.arrayBuffer();
+            const { text, usedEncoding } = decodeBuffer(buf, selectedEncoding);
+            const { headers, data } = parseTSV(text);
+            if (headers.length === 0) {
+              showToast(`「${file.name}」沒有可讀取的內容`, 'warn');
+              continue;
+            }
+            state.files.push({
+              name: file.name,
+              headers,
+              rows: data,
+              encoding: usedEncoding
+            });
+            added++;
+          } catch (err) {
+            showToast(`讀取「${file.name}」失敗：${err.message}`, 'error');
+          }
+        }
+        if (added > 0) {
+          showToast(`已成功載入 ${added} 個檔案並完成排序`, 'success');
+          processData();
+        }
+      }
+
+      // Download Excel (.xlsx)
+      function exportExcel() {
+        if (state.sortedRows.length === 0) return;
+        if (typeof XLSX === 'undefined') {
+          showToast('Excel 匯出元件尚未載入，請確認網路連線後重試', 'error');
+          return;
+        }
+
+        try {
+          const headers = state.headers;
+          const wsData = [headers];
+          const dateCols = [];
+          if (optDateFormat.checked) {
+            if (state.timeColIdx >= 0) dateCols.push(state.timeColIdx);
+            if (state.recvTimeColIdx >= 0) dateCols.push(state.recvTimeColIdx);
+          }
+
+          // Prepare AOA with proper numeric types
+          state.sortedRows.forEach(row => {
+            const outRow = row.map((val, cIdx) => {
+              if (optNumDevice.checked && cIdx === state.deviceNumColIdx && val !== '' && !Number.isNaN(Number(val))) {
+                return Number(val);
+              }
+              return val;
+            });
+            wsData.push(outRow);
+          });
+
+          const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+          // Convert datetime columns to Excel serial numbers with yyyy-mm-dd hh:mm:ss format
+          if (dateCols.length > 0) {
+            for (let r = 1; r <= state.sortedRows.length; r++) {
+              dateCols.forEach(cIdx => {
+                const cellRef = XLSX.utils.encode_cell({ r, c: cIdx });
+                const rawVal = state.sortedRows[r - 1][cIdx];
+                const dObj = parseDateToObj(rawVal);
+                if (dObj) {
+                  ws[cellRef] = {
+                    t: 'n',
+                    v: dateToExcelSerial(dObj),
+                    z: 'yyyy-mm-dd hh:mm:ss'
+                  };
+                }
+              });
+            }
+          }
+
+          // Auto column widths (CJK-aware)
+          const colWidths = headers.map((h, cIdx) => {
+            let maxW = calcDisplayWidth(h) + 4;
+            const sampleLimit = Math.min(state.sortedRows.length, 300);
+            for (let r = 0; r < sampleLimit; r++) {
+              const w = calcDisplayWidth(state.sortedRows[r][cIdx]) + 2;
+              if (w > maxW) maxW = w;
+            }
+            return { wch: Math.min(Math.max(maxW, 10), 42) };
+          });
+          ws['!cols'] = colWidths;
+
+          // AutoFilter on header row
+          ws['!autofilter'] = {
+            ref: XLSX.utils.encode_range({
+              s: { r: 0, c: 0 },
+              e: { r: state.sortedRows.length, c: headers.length - 1 }
+            })
+          };
+
+          const wb = XLSX.utils.book_new();
+          const safeSheet = (sheetName.value.trim() || '原始資料').replace(/[\\/?*[\]:]/g, '_').slice(0, 31);
+          XLSX.utils.book_append_sheet(wb, ws, safeSheet);
+
+          const safeFile = (outFileName.value.trim() || '設備狀態記錄_已排序').replace(/[\\/:*?"<>|]/g, '_');
+          const finalFile = safeFile.toLowerCase().endsWith('.xlsx') ? safeFile : `${safeFile}.xlsx`;
+          XLSX.writeFile(wb, finalFile);
+
+          showToast(`已下載：${finalFile}（共 ${state.sortedRows.length.toLocaleString()} 筆）`, 'success');
+        } catch (err) {
+          showToast(`匯出 Excel 失敗：${err.message}`, 'error');
+        }
+      }
+
+      function calcDisplayWidth(str) {
+        if (str === null || str === undefined) return 0;
+        const s = String(str);
+        let w = 0;
+        for (let i = 0; i < s.length; i++) {
+          w += s.charCodeAt(i) > 255 ? 2 : 1;
+        }
+        return w;
+      }
+
+      // Sample data (matches exact 9-column IoT schema)
+      function loadSampleData() {
+        const sampleHeaders = ['合約編號', '合約名稱', '設備名稱', '設備編號', '控制系統', '狀態描述', '樓層', '設備發送時間', '系統接收時間'];
+        const sampleRows = [
+          ['21A039', '二空新城B7棟-一般梯', 'C32-C', '1', 'C32', '正常運轉中', '10F', '2026-12-13 01:27:56', '2026-12-13 01:28:01'],
+          ['01B086', '輔英科大第三女宿舍', 'C32-S1', '1', 'C32', '正常運轉中', '02F', '2026-12-13 05:11:42', '2026-12-13 05:11:45'],
+          ['21A039', '二空新城B7棟-一般梯', 'C32-C', '1', 'C32', '下行水平不準歸樓', '10F', '2026-12-13 01:27:49', '2026-12-13 01:27:54'],
+          ['11G066', '遠東科技中心10號梯(遠傳)', 'C32-D', '10', 'C32', '保養中', '01F', '2026-12-13 09:05:10', '2026-12-13 09:05:14'],
+          ['11G066', '遠東科技中心10號梯(遠傳)', 'C32-D', '10', 'C32', '門鎖迴路異常', '01F', '2026-12-13 09:12:33', '2026-12-13 09:12:38'],
+          ['01B086', '輔英科大第三女宿舍', 'C32-S1', '1', 'C32', '正常運轉中', '02F', '2026-12-13 05:11:42', '2026-12-13 05:11:45'],
+          ['11G066', '遠東科技中心10號梯(遠傳)', 'C32-D', '10', 'C32', '正常運轉中', '01F', '2026-12-13 09:42:05', '2026-12-13 09:42:09'],
+          ['05C012', '台南科學園區A棟客梯', 'C32-B', '2', 'C32', '超載檢出', '05F', '2026-12-13 01:27:49', '2026-12-13 01:27:52']
+        ];
+        state.files = [{
+          name: '範例_設備狀態記錄.tsv',
+          headers: sampleHeaders,
+          rows: sampleRows,
+          encoding: 'UTF-8'
+        }];
+        outFileName.dataset.userEdited = 'false';
+        showToast('已載入 8 筆測試範例資料（內含 1 筆重複與 2 筆同秒資料供測試）', 'info');
+        processData();
+      }
+
+      // Event Listeners
+      dropzone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFiles(Array.from(e.target.files));
+          fileInput.value = '';
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach(ev => {
+        dropzone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('dropzone-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        dropzone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('dropzone-active');
+        });
+      });
+      dropzone.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFiles(Array.from(e.dataTransfer.files));
+        }
+      });
+
+      document.querySelectorAll('input[name="sortMode"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+          try { localStorage.setItem('iot_tsv_sort_mode_v2', radio.value); } catch (e) {}
+          if (state.files.length > 0) processData();
+        });
+      });
+
+      optDedup.addEventListener('change', () => { if (state.files.length > 0) processData(); });
+      outFileName.addEventListener('input', () => { outFileName.dataset.userEdited = 'true'; });
+      sheetName.addEventListener('input', () => {
+        try { localStorage.setItem('iot_tsv_sheet_name', sheetName.value); } catch (e) {}
+      });
+      searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderPreview();
+      });
+      clearAllBtn.addEventListener('click', () => {
+        state.files = [];
+        outFileName.dataset.userEdited = 'false';
+        processData();
+        showToast('已清除所有已載入的檔案', 'info');
+      });
+      loadSampleBtn.addEventListener('click', loadSampleData);
+      downloadBtn.addEventListener('click', exportExcel);
+    })();
+  </script>
+</body>
+</html>
